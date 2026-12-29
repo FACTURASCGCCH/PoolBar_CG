@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pool Bar — Casa Grande</title>
 <style>
-:root{--ink:#22291f;--paper:#f6f4ee;--card:#fff;--line:#dcd8cb;--forest:#3a5a45;--clay:#a3592f;--muted:#6b6557;--ok-bg:#e7f0e6;--ok-ink:#2f5c39;--warn-bg:#fbe9dd;--warn-ink:#8a4a20}
+:root{--ink:#16282f;--paper:#eff6f8;--card:#fff;--line:#cbdce2;--forest:#0f6282;--clay:#bf4e28;--muted:#50646d;--ok-bg:#dcedf3;--ok-ink:#0b4a63;--warn-bg:#fbe9dd;--warn-ink:#8a4a20;--tile:#dfebef}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
@@ -38,7 +38,7 @@ input[type=file]{padding:8px} input[type=checkbox]{width:20px;min-height:20px;ve
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
 .prod{position:relative;text-align:left;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden;display:flex;flex-direction:column}
 .prod:active{border-color:var(--forest)}
-.foto{width:100%;aspect-ratio:3/2;object-fit:cover;display:grid;place-items:center;background:#e9e5d8;color:#8b8470;font-size:52px}
+.foto{width:100%;aspect-ratio:3/2;object-fit:cover;display:grid;place-items:center;background:var(--tile);color:var(--muted);font-size:52px}
 .prod .t{padding:9px 11px 11px;display:flex;flex-direction:column;gap:2px;flex:1}
 .prod b{font-weight:600} .prod .pr{margin-top:auto;font-weight:700;color:var(--forest)}
 .prod .q{position:absolute;top:8px;right:8px;background:var(--clay);color:#fff;border-radius:20px;min-width:28px;padding:3px 8px;text-align:center;font-weight:700}
@@ -65,7 +65,7 @@ input[type=file]{padding:8px} input[type=checkbox]{width:20px;min-height:20px;ve
 th{text-align:left;color:var(--muted);font-size:12px;padding:7px 6px;border-bottom:2px solid var(--line)} td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th.num{text-align:right}
 .anul td{color:var(--muted);text-decoration:line-through} .anul td:last-child{text-decoration:none}
-.mini{display:grid;place-items:center;font-size:22px;width:52px;height:40px;object-fit:cover;border-radius:7px;background:#e9e5d8}
+.mini{display:grid;place-items:center;font-size:22px;width:52px;height:40px;object-fit:cover;border-radius:7px;background:var(--tile)}
 @media(max-width:480px){.tabs{gap:4px}.tabs button{font-size:12.5px;padding:0}}
 #firma{width:100%;aspect-ratio:8/3;border:2px dashed var(--forest);border-radius:10px;background:#fff;touch-action:none;display:block}
 .pedidos{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.pedidos .card{margin:0}.pedidos li{font-size:17px;margin:5px 0}.pedidos ul{padding:0;list-style:none}
