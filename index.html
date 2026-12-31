@@ -72,6 +72,7 @@ th.num{text-align:right}
 .foto .ic{width:64px;height:64px;stroke-width:3;color:var(--forest)}.mini .ic{color:var(--forest)}
 @media(max-width:640px){.tabs button{flex-direction:column;gap:3px;min-height:58px}}
 @media(max-width:480px){.tabs button{font-size:12px;letter-spacing:-.2px}.ops{grid-template-columns:1fr 1fr}}
+.props{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.props button{border:1px solid var(--line);background:#fff;border-radius:10px;min-height:54px;padding:4px;font-weight:600}.props small{display:block;font-weight:400;font-size:12px}.props .on{background:var(--forest);border-color:var(--forest);color:#fff}
 #firma{width:100%;aspect-ratio:8/3;border:2px dashed var(--forest);border-radius:10px;background:#fff;touch-action:none;display:block}
 .pedidos{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.pedidos .card{margin:0}.pedidos li{font-size:17px;margin:5px 0}.pedidos ul{padding:0;list-style:none}
 .sacar{color:var(--clay);font-weight:700}
@@ -164,7 +165,7 @@ function aviso(t, ok) {
 function panel(p) { ['pIngreso', 'pConfig', 'pApp'].forEach(x => $(x).hidden = x !== p); $('salir').hidden = !usuario; $('quien').textContent = usuario; pintarBarra(); }
 async function entrar(p) {
   const r = await api({ accion: 'inicio', pin: p });
-  pin = p; usuario = r.usuario; D = { menu: r.menu, metodos: r.metodos, habitaciones: r.habitaciones, propietarios: r.propietarios };
+  pin = p; usuario = r.usuario; D = { menu: r.menu, metodos: r.metodos, habitaciones: r.habitaciones, propietarios: r.propietarios, propinas: r.propinas || [] };
   if (!demo) { LS('sesion', { pin, usuario }); LS('datos', D); }
   abrirApp(); traerFotos(); vaciarCola();
 }
@@ -264,11 +265,20 @@ function agregar(id, op) {
 }
 
 // ---------- Cobro ----------
-function abrirCobro() { pago = { metodo: null, hab: '', cuenta: '', trazos: [], firma: '', papel: false }; $('velo').hidden = false; pintarCobro(); }
+function abrirCobro() { pago = { metodo: null, hab: '', cuenta: '', trazos: [], firma: '', papel: false, propina: 0 }; $('velo').hidden = false; pintarCobro(); }
 function cerrarModal() { $('velo').hidden = true; $('modal').innerHTML = ''; pago = null; }
 const nombrePM = p => ('PM ' + p.cuenta + ' ' + p.nombre).trim();
+// Descuento, total y propina de lo que se está cobrando
+function cuentas() {
+  const s = subtotal(C), m = pago.metodo, p = m && m.pide === 'PROPIETARIO' && D.propietarios.find(x => x.cuenta === pago.cuenta);
+  const pct = !m ? 0 : p && typeof p.descuento === 'number' ? p.descuento : m.descuento, dto = r2(s * pct / 100), total = r2(s - dto);
+  const propinaPct = m && m.pide ? pago.propina : 0, propina = r2(total * propinaPct / 100);
+  return { s, pct, dto, total, propinaPct, propina, final: r2(total + propina) };
+}
 function pintarCobro() {
-  const s = subtotal(C), m = pago.metodo, dto = m ? r2(s * m.descuento / 100) : 0, total = r2(s - dto);
+  const m = pago.metodo, { s, pct, dto, total, propina, final } = cuentas(), propinas = m && m.pide ? D.propinas || [] : [];
+  // Lo firmado tiene que ser lo que se cobra: si cambia el importe, se firma de nuevo.
+  const refirmar = pago.trazos.length && pago.firmado !== final; if (refirmar) { pago.trazos = []; pago.firma = ''; }
   const pisos = [...new Set(D.habitaciones.map(h => h[0]))].sort();
   $('modal').innerHTML = `<h2>¿Cómo paga?</h2>
     <div class="ops">${D.metodos.map((x, i) => `<button data-met="${i}" class="${m === x ? 'on' : ''}">${icPago(x)}${esc(x.nombre)}</button>`).join('')}</div>
@@ -276,15 +286,17 @@ function pintarCobro() {
     ${m && m.pide === 'HABITACION' && !pago.hab ? pisos.map(p => `<h3>Piso ${esc(p)}</h3><div class="habs">${D.habitaciones.filter(h => h[0] === p).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(h => `<button data-hab="${esc(h)}" class="${pago.hab === h ? 'on' : ''}">${esc(h)}</button>`).join('')}</div>`).join('') : ''}
     ${m && m.pide === 'PROPIETARIO' ? `<label for="prop">PM del propietario</label><select id="prop"><option value="">Elegí la PM...</option>${[...D.propietarios].sort((a, b) => a.cuenta.localeCompare(b.cuenta, 'es', { numeric: true })).map(p => `<option value="${esc(p.cuenta)}" ${p.cuenta === pago.cuenta ? 'selected' : ''}>${esc(nombrePM(p))}</option>`).join('')}</select>` : ''}
     <label for="cliP">Cliente / propietario</label><input id="cliP" maxlength="120" autocomplete="off" value="${esc(C.cliente)}">
-    <div style="margin-top:14px">${dto ? `<div class="fila"><span>Subtotal</span><span class="num">${plata(s)}</span></div><div class="fila"><span>Descuento ${m.descuento}%</span><span class="num">− ${plata(dto)}</span></div>` : ''}
+    <div style="margin-top:14px">${dto ? `<div class="fila"><span>Subtotal</span><span class="num">${plata(s)}</span></div><div class="fila"><span>Descuento ${pct}%</span><span class="num">− ${plata(dto)}</span></div>` : ''}
     <div class="fila tot"><span>Total</span><span class="num">${plata(total)}</span></div></div>
-    ${m && m.firma ? `<h3 style="font-size:17px">Firma ${m.pide === 'PROPIETARIO' ? 'del propietario' : 'del huésped'}</h3>${pago.papel ? '' : '<p class="muted" style="margin:0 0 6px">Firmar con el dedo dentro del recuadro.</p>'}${pago.papel ? '<p class="muted">Se firma en papel: después de registrar, imprimí el comprobante desde Ventas.</p>' : '<canvas id="firma" width="480" height="180"></canvas>'}<button class="link" data-a="borrarFirma" ${pago.papel ? 'hidden' : ''}>Borrar firma</button> <button class="link" data-a="papel">${pago.papel ? 'Firmar en pantalla' : 'Firmar en papel'}</button>` : ''}
+    ${propinas.length ? `<h3 style="font-size:17px">Propina (opcional)</h3><div class="props"><button data-propina="0" class="${pago.propina ? '' : 'on'}">Sin propina</button>${propinas.map(x => `<button data-propina="${x}" class="${pago.propina === x ? 'on' : ''}">${x}%<small>${plata(r2(total * x / 100))}</small></button>`).join('')}</div>
+    ${propina ? `<div class="fila tot"><span>Total con propina</span><span class="num">${plata(final)}</span></div>` : ''}` : ''}
+    ${m && m.firma ? `<h3 style="font-size:17px">Firma ${m.pide === 'PROPIETARIO' ? 'del propietario' : 'del huésped'}</h3>${pago.papel ? '' : refirmar ? '<div class="aviso">Cambió el importe. Hay que firmar de nuevo.</div>' : '<p class="muted" style="margin:0 0 6px">Firmar con el dedo dentro del recuadro.</p>'}${pago.papel ? '<p class="muted">Se firma en papel: después de registrar, imprimí el comprobante desde Ventas.</p>' : '<canvas id="firma" width="480" height="180"></canvas>'}<button class="link" data-a="borrarFirma" ${pago.papel ? 'hidden' : ''}>Borrar firma</button> <button class="link" data-a="papel">${pago.papel ? 'Firmar en pantalla' : 'Firmar en papel'}</button>` : ''}
     <button class="btn p full" data-a="confirmar" id="confirmar"></button>
     <button class="btn full" data-a="cerrarModal">Volver</button>`;
   prepararFirma(); botonCobro();
 }
 function botonCobro() {
-  const m = pago.metodo, s = subtotal(C), t = plata(m ? r2(s - r2(s * m.descuento / 100)) : s), b = $('confirmar');
+  const m = pago.metodo, t = plata(cuentas().final), b = $('confirmar');
   const falta = !m ? 'Elegí el método de pago' : m.pide === 'HABITACION' && !pago.hab ? 'Elegí la habitación' : m.pide === 'PROPIETARIO' && !pago.cuenta ? 'Elegí la PM del propietario' : m.firma && !pago.papel && !pago.trazos.length ? 'Falta la firma' : '';
   b.disabled = !!falta;
   b.textContent = falta || (m.pide === 'HABITACION' ? `Cargar ${t} a la habitación ${pago.hab}` : m.pide === 'PROPIETARIO' ? `Cargar ${t} a la ${nombrePM(D.propietarios.find(p => p.cuenta === pago.cuenta))}` : 'Registrar venta de ' + t);
@@ -298,13 +310,13 @@ function prepararFirma() {
   c.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
   c.onpointerdown = e => { e.preventDefault(); c.setPointerCapture(e.pointerId); act = [pto(e)]; linea(act); };
   c.onpointermove = e => { if (!act) return; act.push(pto(e)); linea(act.slice(-2)); };
-  c.onpointerup = c.onpointercancel = () => { if (!act) return; pago.trazos.push(act); act = null; pago.firma = c.toDataURL('image/png'); botonCobro(); };
+  c.onpointerup = c.onpointercancel = () => { if (!act) return; pago.trazos.push(act); act = null; pago.firma = c.toDataURL('image/png'); pago.firmado = cuentas().final; botonCobro(); };
 }
 async function guardar(cobrar) {
   if (guardando) return; guardando = true;
   try {
     const o = { id: C.id, rev: C.rev, op: azar('op'), referencia: C.referencia, comentario: C.comentario, cliente: C.cliente, lineas: C.lineas, cobrar, cuando: new Date().toISOString() };
-    if (cobrar) { const m = pago.metodo; Object.assign(o, { metodo: m.nombre, habitacion: m.pide === 'HABITACION' ? pago.hab : '', cuenta: m.pide === 'PROPIETARIO' ? pago.cuenta : '', firma: !m.firma ? '' : pago.papel ? 'PAPEL' : pago.firma, total: r2(subtotal(C) - r2(subtotal(C) * m.descuento / 100)) }); }
+    if (cobrar) { const m = pago.metodo; Object.assign(o, { metodo: m.nombre, habitacion: m.pide === 'HABITACION' ? pago.hab : '', cuenta: m.pide === 'PROPIETARIO' ? pago.cuenta : '', firma: !m.firma ? '' : pago.papel ? 'PAPEL' : pago.firma, total: cuentas().total, propinaPct: cuentas().propinaPct }); }
     // Primero queda en el dispositivo y después se manda: si se corta la señal, no se pierde.
     const cola = LS('cola') || [], item = { c: o, pin, usuario };
     if (!demo) { cola.push(item); try { LS('cola', cola); } catch (e) { LS('fotos', null); LS('cola', cola); } }
@@ -324,7 +336,7 @@ async function vaciarCola(avisar) {
       let error = '';
       try {
         const r = await api({ accion: 'guardar', c: item.c, pin: item.pin });
-        if (avisar) aviso(item.c.cobrar ? `Venta N° ${r.numero} registrada: ${plata(r.total)}` : `Comanda N° ${r.numero} abierta`, true);
+        if (avisar) aviso(item.c.cobrar ? `Venta N° ${r.numero} registrada: ${plata(r2(r.total + (r.propina || 0)))}` : `Comanda N° ${r.numero} abierta`, true);
       } catch (e) { if (e.red) break; error = e.message; }
       const cola = LS('cola') || [], i = cola.findIndex(x => x.c.op === item.c.op);
       if (i >= 0) { if (error) cola[i].error = error; else cola.splice(i, 1); LS('cola', cola); }
@@ -414,7 +426,7 @@ async function imprimirVenta(c, firmar) {
   const [a, m, d] = diaDe(c.cobro || c.apertura).split('-'), carga = c.habitacion || c.cuenta;
   const h = `<section><h4>Pool Bar</h4><div>Comanda N° ${esc(c.numero)} · ${d}/${m}/${a} ${horaDe(c.cobro || c.apertura)}</div>${quienPide(c) ? `<div>${quienPide(c)}</div>` : ''}<hr>
     ${c.lineas.map(l => `<div class="f"><span>${l.cant} ${esc(l.nombre)}</span><span>${plata(l.cant * l.precio)}</span></div>`).join('')}<hr>${c.descuento ? `<div class="f"><span>Descuento ${c.pct}%</span><span>- ${plata(c.descuento)}</span></div>` : ''}
-    <div class="f g"><span>Total</span><span>${plata(c.total)}</span></div><div>${esc(c.metodo)}${c.habitacion ? ' ' + esc(c.habitacion) : ''}${c.cuenta ? ': ' + esc(c.cuenta) : ''}</div>
+    <div class="f g"><span>Total</span><span>${plata(c.total)}</span></div>${c.propina ? `<div class="f"><span>Propina ${c.propinaPct}%</span><span>${plata(c.propina)}</span></div><div class="f g"><span>Total a cargar</span><span>${plata(r2(c.total + c.propina))}</span></div>` : ''}<div>${esc(c.metodo)}${c.habitacion ? ' ' + esc(c.habitacion) : ''}${c.cuenta ? ': ' + esc(c.cuenta) : ''}</div>
     ${f ? `<img alt="" src="${esc(f)}"><div>Firma</div>` : carga ? '<div style="margin-top:22mm;border-top:1px solid #000">Firma y aclaración</div>' : ''}<hr><div>Comprobante interno. No es factura.</div></section>`;
   vistaPrevia(h, 'Pool Bar comanda ' + c.numero);
 }
@@ -431,16 +443,16 @@ async function verAbiertas() {
 }
 function falla(id, e) { $(id).innerHTML = `<div class="aviso">${esc(e.message)}</div>`; if (e.pinUsuario) salir(e.message); }
 function resumen(v) {
-  const ok = v.filter(c => c.estado === 'COBRADA'), m = {}; let t = 0;
-  ok.forEach(c => { m[c.metodo] = m[c.metodo] || { n: 0, s: 0, d: 0, t: 0 }; const x = m[c.metodo]; x.n++; x.s += c.subtotal; x.d += c.descuento; x.t += c.total; t += c.total; });
-  return `<div class="card"><div class="fila tot" style="padding-top:0"><span>${ok.length} venta(s)</span><span>${plata(r2(t))}</span></div><div class="tabla"><table><tr><th>Método</th><th class="num">Ventas</th><th class="num">Dto.</th><th class="num">Total</th></tr>
-    ${Object.entries(m).map(([k, x]) => `<tr><td>${esc(k)}</td><td class="num">${x.n}</td><td class="num">${plata(r2(x.d))}</td><td class="num">${plata(r2(x.t))}</td></tr>`).join('')}</table></div></div>`;
+  const ok = v.filter(c => c.estado === 'COBRADA'), m = {}; let t = 0, pr = 0;
+  ok.forEach(c => { m[c.metodo] = m[c.metodo] || { n: 0, s: 0, d: 0, t: 0, p: 0 }; const x = m[c.metodo]; x.n++; x.s += c.subtotal; x.d += c.descuento; x.t += c.total; x.p += c.propina || 0; t += c.total; pr += c.propina || 0; });
+  return `<div class="card"><div class="fila tot" style="padding-top:0"><span>${ok.length} venta(s)</span><span>${plata(r2(t))}</span></div>${pr ? `<div class="fila muted" style="padding-bottom:8px"><span>Propinas, aparte del total</span><span>${plata(r2(pr))}</span></div>` : ''}<div class="tabla"><table><tr><th>Método</th><th class="num">Ventas</th><th class="num">Dto.</th><th class="num">Total</th>${pr ? '<th class="num">Propina</th>' : ''}</tr>
+    ${Object.entries(m).map(([k, x]) => `<tr><td>${esc(k)}</td><td class="num">${x.n}</td><td class="num">${plata(r2(x.d))}</td><td class="num">${plata(r2(x.t))}</td>${pr ? `<td class="num">${plata(r2(x.p))}</td>` : ''}</tr>`).join('')}</table></div></div>`;
 }
 function tablaVentas(v, admin) {
   return v.length ? `<div class="card tabla"><table><tr><th>N°</th><th>Fecha</th><th>Productos</th><th>Pago</th><th class="num">Total</th><th></th></tr>${v.slice().reverse().map(c => `<tr class="${c.estado === 'ANULADA' ? 'anul' : ''}">
     <td>${esc(c.numero)}</td><td>${admin ? diaDe(c.cobro || c.apertura).split('-').reverse().slice(0, 2).join('/') + ' ' : ''}${horaDe(c.cobro || c.apertura)}<div class="muted">${esc(c.cobradaPor || c.abiertaPor)}</div></td>
     <td>${c.lineas.map(l => l.cant + ' ' + esc(l.nombre)).join('<br>')}${c.cliente || c.referencia ? `<div class="muted">${esc([c.cliente, c.referencia].filter(x => x).join(' · '))}</div>` : ''}</td>
-    <td>${esc(c.metodo)}${c.habitacion ? `<div><b>Hab. ${esc(c.habitacion)}</b></div>` : ''}${c.cuenta ? `<div><b>PM ${esc(c.cuenta)}</b></div>` : ''}${c.firma ? `<div class="muted">Firma ${esc(c.firma.toLowerCase())}</div>` : ''}</td><td class="num">${plata(c.total)}</td>
+    <td>${esc(c.metodo)}${c.habitacion ? `<div><b>Hab. ${esc(c.habitacion)}</b></div>` : ''}${c.cuenta ? `<div><b>PM ${esc(c.cuenta)}</b></div>` : ''}${c.firma ? `<div class="muted">Firma ${esc(c.firma.toLowerCase())}</div>` : ''}</td><td class="num">${plata(c.total)}${c.propina ? `<div class="muted">+ ${plata(c.propina)} propina</div>` : ''}</td>
     <td>${c.estado === 'ANULADA' ? 'Anulada<div class="muted">' + esc(c.motivo) + '</div>' : (c.control && admin ? `<div class="muted">${esc(c.control)}</div>` : '') + `<button class="link" data-impventa="${esc(c.id)}">Imprimir</button>` + (admin ? `<button class="link d" data-anuladm="${esc(c.id)}">Anular</button>` : '')}</td></tr>`).join('')}</table></div>` : '<p class="muted">No hay ventas en esas fechas.</p>';
 }
 async function verVentas() {
@@ -537,12 +549,12 @@ async function excel() {
   if (!window.XLSX) try { await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = mal; document.head.append(s); }); } catch (e) { return aviso('No se pudo cargar el generador de Excel. Revisá la conexión.'); }
   const f = c => { const [a, m, d] = diaDe(c.cobro || c.apertura).split('-'); return Date.UTC(a, m - 1, d) / 864e5 + 25569; }, ok = v.filter(c => c.estado === 'COBRADA'), wb = XLSX.utils.book_new();
   const hoja = (n, filas, cab) => { const ws = XLSX.utils.json_to_sheet(filas, { header: cab }), cols = cab || Object.keys(filas[0] || {}); if (cols[1] === 'Fecha') filas.forEach((_, i) => { ws['B' + (i + 2)].z = 'dd/mm/yyyy'; }); ws['!cols'] = cols.map(c => ({ wch: /Producto|Cliente|Cuenta|Método|Control|Motivo/.test(c) ? 28 : 12 })); XLSX.utils.book_append_sheet(wb, ws, n); };
-  const fila = c => ({ 'N°': c.numero, Fecha: f(c), Hora: horaDe(c.cobro || c.apertura), Estado: c.estado, 'Cliente / propietario': c.cliente, 'Mesa / reposera': c.referencia, Subtotal: c.subtotal, 'Dto %': c.pct, Descuento: c.descuento, Total: c.total, 'Método de pago': c.metodo, 'Habitación': c.habitacion, 'Cuenta propietario': c.cuenta, Firma: c.firma, 'Cobrada por': c.cobradaPor, Control: c.control, 'Motivo anulación': c.motivo });
+  const fila = c => ({ 'N°': c.numero, Fecha: f(c), Hora: horaDe(c.cobro || c.apertura), Estado: c.estado, 'Cliente / propietario': c.cliente, 'Mesa / reposera': c.referencia, Subtotal: c.subtotal, 'Dto %': c.pct, Descuento: c.descuento, Total: c.total, 'Propina %': c.propinaPct || 0, Propina: c.propina || 0, 'Total con propina': r2(c.total + (c.propina || 0)), 'Método de pago': c.metodo, 'Habitación': c.habitacion, 'Cuenta propietario': c.cuenta, Firma: c.firma, 'Cobrada por': c.cobradaPor, Control: c.control, 'Motivo anulación': c.motivo });
   const cab = Object.keys(fila({ apertura: new Date() }));
   hoja('Ventas', v.map(fila), cab);
   hoja('Cuentas propietarios', ok.filter(c => c.cuenta).map(fila), cab);
   hoja('Cargos habitación', ok.filter(c => c.habitacion).map(fila), cab);
-  const mp = {}; ok.forEach(c => { const x = mp[c.metodo] = mp[c.metodo] || { 'Método de pago': c.metodo, Ventas: 0, Subtotal: 0, Descuento: 0, Total: 0 }; x.Ventas++; x.Subtotal = r2(x.Subtotal + c.subtotal); x.Descuento = r2(x.Descuento + c.descuento); x.Total = r2(x.Total + c.total); });
+  const mp = {}; ok.forEach(c => { const x = mp[c.metodo] = mp[c.metodo] || { 'Método de pago': c.metodo, Ventas: 0, Subtotal: 0, Descuento: 0, Total: 0, Propina: 0, 'Total con propina': 0 }; x.Ventas++; x.Subtotal = r2(x.Subtotal + c.subtotal); x.Descuento = r2(x.Descuento + c.descuento); x.Total = r2(x.Total + c.total); x.Propina = r2(x.Propina + (c.propina || 0)); x['Total con propina'] = r2(x.Total + x.Propina); });
   hoja('Por método de pago', Object.values(mp));
   hoja('Detalle', v.flatMap(c => c.lineas.map(l => ({ 'N°': c.numero, Fecha: f(c), Estado: c.estado, Sector: l.sector, Producto: l.nombre, Cantidad: l.cant, Precio: l.precio, Importe: r2(l.cant * l.precio), 'Dto %': c.pct, 'Método de pago': c.metodo, 'Habitación': c.habitacion, 'Cuenta propietario': c.cuenta, 'Cliente / propietario': c.cliente, Nota: l.nota }))));
   const p = {}; ok.forEach(c => c.lineas.forEach(l => { const k = l.sector + '|' + l.nombre; p[k] = p[k] || { Sector: l.sector, Producto: l.nombre, Cantidad: 0, 'Importe sin descuento': 0 }; p[k].Cantidad += l.cant; p[k]['Importe sin descuento'] = r2(p[k]['Importe sin descuento'] + l.cant * l.precio); }));
@@ -645,12 +657,12 @@ const MENU_PRUEBA = [
 ];
 function demoApi(o) {
   const x = demo;
-  if (o.accion === 'inicio') return { ok: true, usuario: 'Prueba', menu: x.menu, metodos: x.metodos, habitaciones: x.habitaciones, propietarios: x.propietarios };
-  if (o.accion === 'guardar') { const c = o.c, a = x.com.find(y => y.id === c.id), s = subtotal(c), m = x.metodos.find(y => y.nombre === c.metodo), d = m ? r2(s * m.descuento / 100) : 0;
-    const n = { ...c, numero: a ? a.numero : x.com.length + 1, rev: c.rev + 1, estado: c.cobrar ? 'COBRADA' : 'ABIERTA', apertura: a ? a.apertura : c.cuando, cobro: c.cobrar ? c.cuando : '', subtotal: s, pct: m ? m.descuento : 0, descuento: d, total: r2(s - d), metodo: m ? m.nombre : '', habitacion: c.habitacion || '', cuenta: c.cuenta || '', firma: !c.firma ? '' : c.firma === 'PAPEL' ? 'EN PAPEL' : 'EN PANTALLA', dibujo: c.firma, cliente: c.cliente || '', abiertaPor: 'Prueba', cobradaPor: c.cobrar ? 'Prueba' : '', control: '', motivo: '', lineas: JSON.parse(JSON.stringify(c.lineas)) };
+  if (o.accion === 'inicio') return { ok: true, usuario: 'Prueba', menu: x.menu, metodos: x.metodos, habitaciones: x.habitaciones, propietarios: x.propietarios, propinas: [10, 15, 20] };
+  if (o.accion === 'guardar') { const c = o.c, a = x.com.find(y => y.id === c.id), s = subtotal(c), m = x.metodos.find(y => y.nombre === c.metodo), w = x.propietarios.find(y => y.cuenta === c.cuenta), pc = !m ? 0 : w && typeof w.descuento === 'number' ? w.descuento : m.descuento, d = r2(s * pc / 100);
+    const n = { ...c, numero: a ? a.numero : x.com.length + 1, rev: c.rev + 1, estado: c.cobrar ? 'COBRADA' : 'ABIERTA', apertura: a ? a.apertura : c.cuando, cobro: c.cobrar ? c.cuando : '', subtotal: s, pct: pc, descuento: d, total: r2(s - d), propinaPct: c.propinaPct || 0, propina: r2(r2(s - d) * (c.propinaPct || 0) / 100), metodo: m ? m.nombre : '', habitacion: c.habitacion || '', cuenta: c.cuenta || '', firma: !c.firma ? '' : c.firma === 'PAPEL' ? 'EN PAPEL' : 'EN PANTALLA', dibujo: c.firma, cliente: c.cliente || '', abiertaPor: 'Prueba', cobradaPor: c.cobrar ? 'Prueba' : '', control: '', motivo: '', lineas: JSON.parse(JSON.stringify(c.lineas)) };
     const m2 = {}; [[c.lineas, 1], [a ? a.lineas : [], -1]].forEach(([ls, sg]) => ls.forEach(l => { const k = l.nombre + '|' + l.nota, y = m2[k] = m2[k] || { nombre: l.nombre, nota: l.nota, grupo: (x.menu.find(p => p.id === l.id) || {}).grupo, cant: 0 }; y.cant += sg * l.cant; }));
     const its = Object.values(m2).filter(y => y.cant); if (its.length) x.ped.push({ id: c.op, numero: n.numero, hora: c.cuando, usuario: 'Prueba', referencia: c.referencia, cliente: c.cliente, listo: false, items: its });
-    if (a) Object.assign(a, n); else x.com.push(n); return { ok: true, numero: n.numero, total: n.total }; }
+    if (a) Object.assign(a, n); else x.com.push(n); return { ok: true, numero: n.numero, total: n.total, propina: n.propina }; }
   if (o.accion === 'cocina') return { ok: true, pedidos: x.ped };
   if (o.accion === 'listo') { x.ped.find(p => p.id === o.id).listo = true; return { ok: true }; }
   if (o.accion === 'firma') return { ok: true, firma: x.com.find(c => c.id === o.id).dibujo };
@@ -663,7 +675,7 @@ function demoApi(o) {
 function iniciarDemo() {
   const menu = MENU_PRUEBA.map((p, i) => ({ id: 'd' + i, grupo: p[0], sector: p[1], nombre: p[2], descripcion: p[3], precio: p[4], opciones: p[5].split('/').map(x => x.trim()).filter(x => x), icono: p[6], catalogo: p[7], activo: true, foto: 0 }));
   const r = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
-  demo = { menu, com: [], ped: [], propietarios: [{ cuenta: '0001', nombre: 'Ejemplo, Propietario' }, { cuenta: '0002', nombre: 'Ejemplo, Otro propietario' }], habitaciones: [...r(101, 125), ...r(201, 219), ...r(301, 315)], metodos: [['Cargo habitación', 0, 'HABITACION'], ['PM propietario', 0, 'PROPIETARIO'], ['Efectivo', 0], ['Tarjeta de crédito', 0], ['ITAU Dto 15%', 15], ['ITAU Dto 20%', 20], ['ITAU Dto 25%', 25]].map(([nombre, descuento, pide]) => ({ nombre, descuento, pide: pide || '', firma: !!pide })) };
+  demo = { menu, com: [], ped: [], propietarios: [{ cuenta: '0001', nombre: 'Ejemplo, Propietario' }, { cuenta: '0002', nombre: 'Ejemplo, Propietario con 50%', descuento: 50 }], habitaciones: [...r(101, 125), ...r(201, 219), ...r(301, 315)], metodos: [['Cargo habitación', 0, 'HABITACION'], ['PM propietario', 15, 'PROPIETARIO'], ['Efectivo', 0], ['Tarjeta de crédito', 0], ['ITAU Dto 15%', 15], ['ITAU Dto 20%', 20], ['ITAU Dto 25%', 25]].map(([nombre, descuento, pide]) => ({ nombre, descuento, pide: pide || '', firma: !!pide })) };
   C = nueva(); entrar('');
 }
 
@@ -686,6 +698,7 @@ document.addEventListener('click', e => {
   if (d.menos) { const l = C.lineas[d.menos]; if (--l.cant < 1) C.lineas.splice(d.menos, 1); return refrescar(); }
   if (d.nota) return preguntar('Nota para ' + C.lineas[d.nota].nombre, C.lineas[d.nota].nota, 'Guardar nota', v => { C.lineas[d.nota].nota = v; pintarComanda(); });
   if (d.met) { pago.metodo = D.metodos[d.met]; return pintarCobro(); }
+  if (d.propina) { pago.propina = Number(d.propina); return pintarCobro(); }
   if (d.hab) { pago.hab = d.hab; return pintarCobro(); }
   if (d.abrir) { const c = abiertas[d.abrir], ir = () => { C = { id: c.id, rev: c.rev, numero: c.numero, referencia: c.referencia, comentario: c.comentario, cliente: c.cliente, lineas: JSON.parse(JSON.stringify(c.lineas)) }; irTab('menu'); $('comanda').classList.add('ver'); };
     return C.lineas.length && C.id !== c.id ? preguntar('Tenés una comanda sin guardar. ¿La descartás para abrir esta?', '', 'Descartar y abrir', ir, false) : ir(); }
@@ -706,7 +719,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'prop') { pago.cuenta = t.value; const p = D.propietarios.find(x => x.cuenta === t.value); if (p && p.nombre && !C.cliente) { C.cliente = p.nombre; $('cliP').value = p.nombre; } botonCobro(); }
+  if (t.id === 'prop') { pago.cuenta = t.value; const p = D.propietarios.find(x => x.cuenta === t.value); if (p && p.nombre && (!C.cliente || D.propietarios.some(x => x.nombre === C.cliente))) { C.cliente = p.nombre; } pintarCobro(); }
   if (t.dataset.cocgrupo) { const c = cocCfg(); c.grupos = t.checked ? [...c.grupos, t.dataset.cocgrupo] : c.grupos.filter(g => g !== t.dataset.cocgrupo); LS('cocina', c); pintarCocina(); }
   if (t.id === 'cocAuto') { LS('cocina', { ...cocCfg(), auto: t.checked, desde: new Date().toISOString() }); }
 });
